@@ -10,7 +10,7 @@ on:
 jobs:
   buy-lotto:
     name: 자동 로또 구매 실행
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - name: 코드 체크아웃
