@@ -6,6 +6,7 @@ import weekOfYear from 'dayjs/plugin/weekOfYear'; // 주차 계산을 위한 플
 import dotenv from 'dotenv';
 import LottoAnalyzer from '../data/LottoAnalyzer';
 import { convertToNumberArray, getLottoWinningNumbers } from '../data';
+import { assertNotUnderMaintenance, SiteMaintenanceError } from './maintenance';
 
 // dayjs 플러그인 설정
 dayjs.extend(weekOfYear);
@@ -292,6 +293,7 @@ async function loginStep(page: Page): Promise<void> {
     debug('페이지 로딩 상태 확인');
     const pageTitle = await page.title();
     debug('현재 페이지 제목:', pageTitle);
+    assertNotUnderMaintenance(pageTitle);
 
     // 로그인 폼이 실제로 존재하는지 확인
     const idInput = await page.locator('[placeholder="아이디"]');
@@ -324,7 +326,10 @@ async function loginStep(page: Page): Promise<void> {
     debug('로그인 완료');
   } catch (error) {
     debug('로그인 단계에서 오류 발생:', error);
-    await captureErrorScreenshot(page, '로그인', error);
+    // 점검 알림은 executeSteps에서 한 번만 전송
+    if (!(error instanceof SiteMaintenanceError)) {
+      await captureErrorScreenshot(page, '로그인', error);
+    }
     throw error;
   }
 }

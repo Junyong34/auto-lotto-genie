@@ -61,6 +61,7 @@ jobs:
         uses: nick-fields/retry@v2
         with:
           timeout_minutes: 3
-          max_attempts: 1
+          max_attempts: 3
+          retry_wait_seconds: 300 # 일시적인 접속 장애에 대비해 5분 간격으로 재시도
           retry_on: error
           command: pnpm lotto:pw-re:headless-debug
