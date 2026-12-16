@@ -39,12 +39,13 @@ jobs:
         run: pnpm install
 
       - name: Playwright 브라우저 설치
-        run: npx playwright install --with-deps chromium
+        run: bash .github/scripts/install-playwright.sh
 
       - name: Playwright 환경 확인
-        run: npx playwright install-deps chromium && ls -la /home/runner/.cache/ms-playwright/
+        run: ls -la /home/runner/.cache/ms-playwright/
 
       - name: 로또 구매 실행
+        id: run_lotto
         env:
           LOTTO_USER_ID: ${{ secrets.LOTTO_USER_ID }}
           LOTTO_USER_PW: ${{ secrets.LOTTO_USER_PW }}
@@ -64,3 +65,16 @@ jobs:
           max_attempts: 1
           retry_on: error
           command: pnpm lotto:pw:headless-debug2
+
+      # 스크립트 실행 이후의 오류는 스크립트가 직접 알리므로, 실행 전 준비 단계의 실패만 알린다.
+      - name: 준비 단계 실패 알림
+        if: ${{ failure() && steps.run_lotto.conclusion == 'skipped' }}
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID_JY }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          curl -sS --fail --retry 3 --max-time 20 -o /dev/null \
+            "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+            --data-urlencode "text=⚠️ 로또 구매 준비 단계에서 실패해 실행되지 않았습니다. 수동으로 다시 실행해주세요. ${RUN_URL}"
