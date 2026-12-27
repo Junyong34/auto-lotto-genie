@@ -5,7 +5,6 @@ import 'dayjs/locale/ko'; // 한국어 로케일 추가
 import weekOfYear from 'dayjs/plugin/weekOfYear'; // 주차 계산을 위한 플러그인
 import dotenv from 'dotenv';
 import LottoAnalyzer from '../data/LottoAnalyzer';
-import { convertToNumberArray, getLottoWinningNumbers } from '../data';
 import { assertNotUnderMaintenance, SiteMaintenanceError } from './maintenance';
 
 // dayjs 플러그인 설정
@@ -438,28 +437,9 @@ async function selectRecommendedNumbersStep(page: Page): Promise<void> {
     // const aiResult = await getLottoRecommendation({ provider: aiProvider });
     // const recommendNumbers = aiResult.recommendations;
 
-    // 과거 로또 당첨번호 리스트 가져오기
-    const lottoData = await getLottoWinningNumbers();
-
-    // 전체 데이터를 배열 형태로 변환 (절반만 랜덤하게 추출)
-    const halfRandomDrawsArray = convertToNumberArray(lottoData, false);
-
     await hookAlert(`${CONFIG.COUNT}개 자동 복권 구매 시작합니다!`);
-    // 확률계산 실행
-    const analyzer = new LottoAnalyzer(halfRandomDrawsArray);
-
-    // 분석 결과 출력
-    // analyzer.printAnalysis();
-
-    // 추천 조합 출력
-    const recommendNumbers = analyzer.printRecommendations();
-
-    // 최종 결과만 반환
-    // const finalRecommendations = analyzer
-    //   .recommendCombinations()
-    //   .map((combo) => combo.numbers);
-    // console.log('\n=== 최종 추천 번호 ===');
-    // console.log(finalRecommendations);
+    // 겹치지 않는 비인기 번호 5개 조합 추천
+    const recommendNumbers = new LottoAnalyzer().printRecommendations();
 
     // const recommendNumbers = [[1, 2, 3, 4, 5, 6]];
     debug('추천받은 로또 번호로 선택 시작', recommendNumbers);
