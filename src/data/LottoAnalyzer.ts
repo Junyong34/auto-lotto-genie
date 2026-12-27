@@ -15,8 +15,6 @@ interface LottoCombination {
 const MAX_NUMBER = 45;
 const NUMBERS_PER_TICKET = 6;
 const TICKET_COUNT = 5;
-const CANDIDATE_COUNT = 5000;
-const SELECTION_RATIO = 0.01;
 
 // 로또 용지는 한 줄에 번호가 7개씩 배치된다.
 const SLIP_COLUMNS = 7;
@@ -35,26 +33,22 @@ const NUMBER_POPULARITY = [
   -0.054, -0.044, -0.043,
 ];
 
+// 인기도가 가장 낮은 번호 30개 (5장 × 6개).
+// 추첨은 매주 독립이므로 같은 번호를 계속 써도 불리하지 않다.
+const LEAST_POPULAR_NUMBERS = Array.from(
+  { length: MAX_NUMBER },
+  (_, i) => i + 1,
+)
+  .sort((a, b) => NUMBER_POPULARITY[a - 1] - NUMBER_POPULARITY[b - 1])
+  .slice(0, TICKET_COUNT * NUMBERS_PER_TICKET);
+
 export default class LottoAnalyzer {
   // 겹치지 않는 5개 조합 추천
   public recommendCombinations(): LottoCombination[] {
-    const candidates: { tickets: number[][]; popularity: number }[] = [];
-
-    while (candidates.length < CANDIDATE_COUNT) {
-      const tickets = this.drawDisjointTickets();
-      if (tickets.some((ticket) => this.isPopularPattern(ticket))) continue;
-
-      const total = tickets.reduce(
-        (sum, ticket) => sum + this.calculatePopularity(ticket),
-        0,
-      );
-      candidates.push({ tickets, popularity: total / TICKET_COUNT });
-    }
-
-    // 최저값 하나로 고정하지 않고 하위 1% 안에서 무작위로 골라 매주 번호가 달라지게 한다.
-    candidates.sort((a, b) => a.popularity - b.popularity);
-    const { tickets } =
-      candidates[randomInt(Math.ceil(CANDIDATE_COUNT * SELECTION_RATIO))];
+    let tickets: number[][];
+    do {
+      tickets = this.splitIntoTickets();
+    } while (tickets.some((ticket) => this.isPopularPattern(ticket)));
 
     return tickets.map((numbers) => ({
       numbers,
@@ -81,12 +75,12 @@ export default class LottoAnalyzer {
     return result;
   }
 
-  // 서로 다른 번호 30개를 무작위로 뽑아 6개씩 5장으로 나눈다.
-  private drawDisjointTickets(): number[][] {
-    const pool = Array.from({ length: MAX_NUMBER }, (_, i) => i + 1);
+  // 인기도가 가장 낮은 번호 30개를 무작위로 섞어 6개씩 5장으로 나눈다.
+  private splitIntoTickets(): number[][] {
+    const pool = [...LEAST_POPULAR_NUMBERS];
 
-    for (let i = 0; i < TICKET_COUNT * NUMBERS_PER_TICKET; i++) {
-      const j = randomInt(i, MAX_NUMBER);
+    for (let i = 0; i < pool.length; i++) {
+      const j = randomInt(i, pool.length);
       [pool[i], pool[j]] = [pool[j], pool[i]];
     }
 
