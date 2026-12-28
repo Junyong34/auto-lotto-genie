@@ -4,7 +4,9 @@ import dayjs from 'dayjs';
 import 'dayjs/locale/ko'; // 한국어 로케일 추가
 import weekOfYear from 'dayjs/plugin/weekOfYear'; // 주차 계산을 위한 플러그인
 import dotenv from 'dotenv';
-import { assertNotUnderMaintenance, SiteMaintenanceError } from './maintenance';
+import { login } from './login';
+import { captureErrorScreenshot, reportFailure } from './failure';
+import { SiteMaintenanceError } from './maintenance';
 
 // dayjs 플러그인 설정
 dayjs.extend(weekOfYear);
@@ -45,33 +47,6 @@ if (!CONFIG.USER_ID || !CONFIG.USER_PW) {
 // 디버깅 로그 함수
 function debug(...args: any[]): void {
   console.log(`[DEBUG ${dayjs().format('HH:mm:ss')}]`, ...args);
-}
-
-// 오류 발생 시 스크린샷 저장 함수
-async function captureErrorScreenshot(
-  page: Page | null,
-  stepName: string,
-  error: Error | unknown,
-): Promise<void> {
-  if (!page) return;
-
-  try {
-    const errorScreenshotPath = `./src/screens-images/errors/${stepName}-error-${dayjs().format(
-      'YYYYMMDD-HHmmss',
-    )}.png`;
-    await page.screenshot({
-      path: errorScreenshotPath,
-      fullPage: true,
-    });
-    debug(`[${stepName}] 오류 발생 스크린샷 저장: ${errorScreenshotPath}`);
-    await hookAlert(
-      `[${stepName}] 오류 발생: ${
-        error instanceof Error ? error.message : String(error)
-      } - 스크린샷: ${errorScreenshotPath}`,
-    );
-  } catch (screenshotError) {
-    debug(`[${stepName}] 오류 발생 스크린샷 저장 실패:`, screenshotError);
-  }
 }
 
 // 랜덤 로또 번호 생성 함수
@@ -270,63 +245,11 @@ async function setupPage(
 
 // 3. 로그인 단계
 async function loginStep(page: Page): Promise<void> {
-  debug('로그인 단계 시작');
-
   try {
-    debug('로그인 페이지로 이동');
-    await page.goto('https://dhlottery.co.kr/login');
-
-    // 디버그 모드 처리
-    if (debugMode) {
-      const screenshotPath = `./src/screens-images/debug/login-debug-${dayjs().format(
-        'YYYYMMDD-HHmmss',
-      )}.png`;
-      await page.screenshot({
-        path: screenshotPath,
-        fullPage: true,
-      });
-      debug(`스크린샷 저장: ${screenshotPath}`);
-    }
-
-    debug('페이지 로딩 상태 확인');
-    const pageTitle = await page.title();
-    debug('현재 페이지 제목:', pageTitle);
-    assertNotUnderMaintenance(pageTitle);
-
-    // 로그인 폼이 실제로 존재하는지 확인
-    const idInput = await page.locator('[placeholder="아이디"]');
-    const pwInput = await page.locator('[placeholder="비밀번호"]');
-
-    const idVisible = await idInput.isVisible();
-    const pwVisible = await pwInput.isVisible();
-
-    debug('로그인 폼 상태:', {
-      idInputExists: idVisible,
-      pwInputExists: pwVisible,
-    });
-
-    if (!idVisible || !pwVisible) {
-      debug('로그인 폼을 찾을 수 없음.');
-      throw new Error('로그인 폼을 찾을 수 없습니다.');
-    }
-
-    debug('로그인 시도...');
-    await idInput.fill(CONFIG.USER_ID);
-    debug('아이디 입력 완료');
-
-    await pwInput.fill(CONFIG.USER_PW);
-    debug('비밀번호 입력 완료, 로그인 버튼 클릭');
-
-    await Promise.all([
-      //   page.waitForNavigation({ waitUntil: 'networkidle' }),
-      page.locator('form[name="loginForm"] #btnLogin').click(),
-    ]);
-    debug('로그인 완료');
+    await login(page, CONFIG, debugMode);
   } catch (error) {
-    debug('로그인 단계에서 오류 발생:', error);
-    // 점검 알림은 executeSteps에서 한 번만 전송
     if (!(error instanceof SiteMaintenanceError)) {
-      await captureErrorScreenshot(page, '로그인', error);
+      await captureErrorScreenshot(page, '로그인');
     }
     throw error;
   }
@@ -394,7 +317,7 @@ async function checkBalanceStep(
     return { userName, balance };
   } catch (error) {
     debug('예치금 확인 단계에서 오류 발생:', error);
-    await captureErrorScreenshot(page, '예치금확인', error);
+    await captureErrorScreenshot(page, '예치금확인');
     throw error;
   }
 }
@@ -452,8 +375,8 @@ async function navigateToLottoReslutPageStep(page: Page): Promise<void> {
         : '😅 아쉽게도 낙첨되었습니다. 다음주에 재도전하세요!',
     );
   } catch (error) {
-    debug('로또 구매 페이지 이동 단계에서 오류 발생:', error);
-    await captureErrorScreenshot(page, '페이지이동', error);
+    debug('로또 결과 조회 단계에서 오류 발생:', error);
+    await captureErrorScreenshot(page, '페이지이동');
     throw error;
   }
 }
@@ -467,6 +390,7 @@ async function executeSteps(
   let context: BrowserContext | null = null;
   let page: Page | null = null;
   let stepData = { ...initialData };
+  let currentStep = '브라우저 초기화';
 
   try {
     // 브라우저 초기화
@@ -485,6 +409,7 @@ async function executeSteps(
         continue;
       }
 
+      currentStep = step.name;
       debug(`${i + 1}/${steps.length} 단계 실행: ${step.name}`);
 
       try {
@@ -502,8 +427,8 @@ async function executeSteps(
   } catch (error) {
     console.error('상세 에러:', error);
     debug('에러 발생:', error);
-    await hookAlert(error instanceof Error ? error.message : String(error));
-    process.exit(1); // Git Action에서 실패로 인식되도록 종료 코드 1 반환
+    process.exitCode = 1;
+    await reportFailure(currentStep, error, hookAlert);
   } finally {
     if (debugMode) {
       debug(
@@ -535,7 +460,7 @@ async function resultLotto(): Promise<void> {
     // 단계 실행
     await executeSteps(steps);
   } catch (error) {
-    debug('로또 구매 중 오류 발생:', error);
+    debug('로또 결과 조회 중 오류 발생:', error);
     throw error;
   }
 }

@@ -9,7 +9,7 @@ on:
 
 jobs:
   buy-lotto:
-    name: 자동 로또 구매 실행
+    name: 자동 로또 결과 조회 실행
     runs-on: ubuntu-24.04
 
     steps:
@@ -44,9 +44,10 @@ jobs:
       - name: Playwright 환경 확인
         run: ls -la /home/runner/.cache/ms-playwright/
 
-      - name: 로또 구매 실행
+      - name: 로또 결과 조회 실행
         id: run_lotto
         env:
+          LOTTO_FAILURE_FILE: ${{ runner.temp }}/lotto-failure.txt
           LOTTO_USER_ID: ${{ secrets.LOTTO_USER_ID }}
           LOTTO_USER_PW: ${{ secrets.LOTTO_USER_PW }}
           LOTTO_COUNT: ${{ secrets.LOTTO_COUNT || 5 }}
@@ -65,17 +66,27 @@ jobs:
           max_attempts: 3
           retry_wait_seconds: 300 # 일시적인 접속 장애에 대비해 5분 간격으로 재시도
           retry_on: error
-          command: pnpm lotto:pw-re:headless-debug
+          command: |
+            : > "$LOTTO_FAILURE_FILE"
+            pnpm lotto:pw-re:headless-debug
 
-      # 스크립트 실행 이후의 오류는 스크립트가 직접 알리므로, 실행 전 준비 단계의 실패만 알린다.
-      - name: 준비 단계 실패 알림
-        if: ${{ failure() && steps.run_lotto.conclusion == 'skipped' }}
+      - name: 최종 실패 알림
+        if: ${{ failure() }}
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID_JY }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN_STATUS: ${{ steps.run_lotto.conclusion }}
         run: |
-          curl -sS --fail --retry 3 --max-time 20 -o /dev/null \
+          if [[ "$RUN_STATUS" == "skipped" ]]; then
+            message="로또 결과 조회 준비 단계에서 실패해 실행되지 않았습니다."
+          else
+            message="로또 결과 조회에 최종 실패했습니다."
+            if [[ -s "$RUNNER_TEMP/lotto-failure.txt" ]]; then
+              message+=" $(<"$RUNNER_TEMP/lotto-failure.txt")"
+            fi
+          fi
+          curl -sS --fail --max-time 20 -o /dev/null \
             "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
             --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
-            --data-urlencode "text=⚠️ 로또 결과 조회 준비 단계에서 실패해 실행되지 않았습니다. 수동으로 다시 실행해주세요. ${RUN_URL}"
+            --data-urlencode "text=⚠️ ${message} ${RUN_URL}"
